@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" role="img" aria-label="Produktbild nicht verfügbar">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F7F3EC"/>
+      <stop offset="1" stop-color="#EBE5DB"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#bg)"/>
+  <g fill="none" stroke="#164D52" stroke-opacity="0.16" stroke-width="20">
+    <circle cx="400" cy="440" r="150"/>
+    <circle cx="400" cy="440" r="108"/>
+    <circle cx="400" cy="440" r="66" stroke-dasharray="10 18" stroke-linecap="round"/>
+  </g>
+  <g fill="#164D52" fill-opacity="0.72" font-family="Figtree, Segoe UI, Arial, sans-serif" text-anchor="middle">
+    <text x="400" y="650" font-size="30" font-weight="600" letter-spacing="5">KKNEKKI</text>
+    <text x="400" y="694" font-size="22" fill-opacity="0.55">Produktbild nicht verfügbar</text>
+  </g>
+</svg>

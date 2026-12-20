@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Deine persönliche KKNEKKI-Sammlung · My KKNEKKI Collection</title>
+    <meta
+      name="description"
+      content="My KKNEKKI Collection – deine persönliche Produktbibliothek: Entdecke alle KKNEKKI-Produkte, markiere deine Lieblingsstücke, sammle Favoriten auf deiner Wunschliste und behalte den Überblick über alles, was du bereits besitzt. Kein Shop, kein Warenkorb."
+    />
+    <meta name="theme-color" content="#F7F4EF" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="./assets/img/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./assets/fonts/figtree-latin-ext.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./assets/css/styles.css" />
+    <script type="module" src="./assets/js/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Zum Inhalt springen</a>
+
+    <noscript>
+      <div class="noscript-banner" role="alert">
+        <strong>JavaScript wird benötigt.</strong> Diese Produktbibliothek lädt die Produktdaten und – nach der Anmeldung –
+        deine persönliche Sammlung aus deinem Konto. Bitte aktiviere JavaScript und lade die Seite neu.
+      </div>
+    </noscript>
+
+    <header class="site-header" data-site-header>
+      <div class="container site-header__inner">
+        <a class="brand" href="#/" title="My KKNEKKI Collection – Startseite">
+          <span class="brand__mark" data-brand-mark aria-hidden="true"></span>
+          <span class="brand__name">My KKNEKKI <span class="brand__name-accent">Collection</span></span>
+        </a>
+
+        <nav class="primary-nav" id="primary-nav" data-nav aria-label="Hauptnavigation">
+          <a class="nav-link" href="#/" data-nav-link="home" title="Startseite">
+            <span class="nav-link__icon" data-icon="home" aria-hidden="true"></span>
+            <span>Startseite</span>
+          </a>
+          <a class="nav-link" href="#/produkte" data-nav-link="products" title="Alle Produkte">
+            <span class="nav-link__icon" data-icon="grid" aria-hidden="true"></span>
+            <span>Alle Produkte</span>
+          </a>
+          <a class="nav-link" href="#/bibliothek" data-nav-link="library" title="Meine Bibliothek">
+            <span class="nav-link__icon" data-icon="library" aria-hidden="true"></span>
+            <span>Meine Bibliothek</span>
+            <span class="nav-badge" data-library-count aria-hidden="true">0</span>
+          </a>
+          <a class="nav-link" href="#/wunschliste" data-nav-link="wishlist" title="Wunschliste">
+            <span class="nav-link__icon" data-icon="heart" aria-hidden="true"></span>
+            <span>Wunschliste</span>
+            <span class="nav-badge nav-badge--wishlist" data-wishlist-count aria-hidden="true">0</span>
+          </a>
+        </nav>
+
+        <div class="account-area" data-account-area aria-label="Benutzerkonto">
+          <a class="account-link" href="#/anmelden">Anmelden</a>
+          <a class="account-link account-link--primary" href="#/registrieren">Registrieren</a>
+        </div>
+
+        <button
+          class="nav-toggle"
+          type="button"
+          data-nav-toggle
+          aria-expanded="false"
+          aria-controls="primary-nav"
+          aria-label="Menü öffnen"
+        >
+          <span class="nav-toggle__bars" aria-hidden="true"><i></i><i></i></span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content" tabindex="-1" data-view="loading">
+      <div class="container app-loading" role="status" aria-live="polite">
+        <div class="app-loading__head">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <p class="eyebrow">Einen Moment bitte</p>
+            <h1>Produktbibliothek wird geladen …</h1>
+          </div>
+        </div>
+        <div class="skeleton-grid" aria-hidden="true">
+          <div class="skeleton-card">
+            <span class="skeleton skeleton--media"></span>
+            <span class="skeleton skeleton--line"></span>
+            <span class="skeleton skeleton--line skeleton--short"></span>
+            <span class="skeleton skeleton--button"></span>
+          </div>
+          <div class="skeleton-card">
+            <span class="skeleton skeleton--media"></span>
+            <span class="skeleton skeleton--line"></span>
+            <span class="skeleton skeleton--line skeleton--short"></span>
+            <span class="skeleton skeleton--button"></span>
+          </div>
+          <div class="skeleton-card">
+            <span class="skeleton skeleton--media"></span>
+            <span class="skeleton skeleton--line"></span>
+            <span class="skeleton skeleton--line skeleton--short"></span>
+            <span class="skeleton skeleton--button"></span>
+          </div>
+          <div class="skeleton-card">
+            <span class="skeleton skeleton--media"></span>
+            <span class="skeleton skeleton--line"></span>
+            <span class="skeleton skeleton--line skeleton--short"></span>
+            <span class="skeleton skeleton--button"></span>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="site-footer" aria-label="Fußbereich">
+      <div class="container">
+        <div class="site-footer__top">
+          <div class="site-footer__brand">
+            <a class="brand brand--footer" href="#/" title="My KKNEKKI Collection – Startseite">
+              <span class="brand__mark" data-brand-mark aria-hidden="true"></span>
+              <span class="brand__name">My KKNEKKI <span class="brand__name-accent">Collection</span></span>
+            </a>
+            <p>
+              Deine persönliche Produktbibliothek für KKNEKKI: entdecken, markieren und den Überblick behalten. Kein Shop,
+              kein Warenkorb, keine Preise und keine Bestellung.
+            </p>
+            <p class="site-footer__local">
+              <span class="site-footer__icon" data-icon="lock" aria-hidden="true"></span>
+              <span>Sammlung und Wunschliste werden sicher in deinem Benutzerkonto gespeichert und geräteübergreifend synchronisiert. Als Gast kannst du den Katalog ansehen, aber nichts speichern.</span>
+            </p>
+          </div>
+
+          <nav class="site-footer__col" aria-label="Fußnavigation">
+            <h2>Navigation</h2>
+            <a href="#/">Startseite</a>
+            <a href="#/produkte">Alle Produkte</a>
+            <a href="#/bibliothek">Meine Bibliothek</a>
+            <a href="#/wunschliste">Wunschliste</a>
+          </nav>
+
+          <div class="site-footer__col site-footer__col--wide">
+            <h2>Quelle &amp; Rechte</h2>
+            <p>
+              Produktdaten und Produktbilder stammen von der öffentlichen KKNEKKI-Website
+              <a href="https://kknekki.com/" target="_blank" rel="noopener noreferrer">kknekki.com</a>. Alle Marken-, Text-
+              und Bildrechte liegen bei KKNEKKI. Die Bilder werden direkt vom Original-CDN geladen und nicht weiterverbreitet.
+            </p>
+            <p class="site-footer__meta">
+              Stand des Katalogs: <time data-synced-at>–</time> · <span data-product-count>–</span> Produkte
+            </p>
+            <a
+              class="site-footer__external"
+              href="https://kknekki.com/collections/view-all"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Originalkollektion auf kknekki.com ansehen</span>
+              <span class="site-footer__icon" data-icon="external" aria-hidden="true"></span>
+            </a>
+          </div>
+        </div>
+
+        <div class="site-footer__bottom">
+          <p>© <span data-current-year></span> My KKNEKKI Collection · Unabhängiges, privates Sammlungs-Tool</p>
+          <p>Schrift: Figtree (SIL Open Font License) · Kein Warenkorb, keine Preise, keine Bestellung</p>
+        </div>
+      </div>
+    </footer>
+
+    <dialog class="product-modal" data-product-modal aria-labelledby="product-modal-title"></dialog>
+    <dialog class="auth-prompt" data-auth-prompt aria-labelledby="auth-prompt-title"></dialog>
+    <div class="toast-region" data-toast-region aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>
