@@ -160,7 +160,12 @@ def _validate_timeout(raw: Any) -> float:
 def _build_config(data: Mapping[str, Any], *, source: str) -> SupabaseConfig:
     if not isinstance(data, Mapping):
         raise SupabaseConfigError("Die Supabase-Konfiguration muss ein JSON-Objekt sein.")
-    raw_key = data.get("service_role_key") or data.get("anon_key") or data.get("key")
+    raw_key = (
+        data.get("service_role_key")
+        or data.get("secret_key")
+        or data.get("anon_key")
+        or data.get("key")
+    )
     return SupabaseConfig(
         url=_validate_url(data.get("url")),
         key=_validate_key(raw_key),
@@ -280,9 +285,13 @@ class SupabaseClient:
     def _headers(self, *, json_body: bool = False, prefer: str = "") -> dict[str, str]:
         headers = {
             "apikey": self.config.key,
-            "Authorization": f"Bearer {self.config.key}",
             "Accept": "application/json",
         }
+        # Neue Supabase-Keys (sb_secret_… / sb_publishable_…) sind keine JWTs und dürfen
+        # nur im apikey-Header stehen; als Authorization-Bearer lehnt Supabase sie mit
+        # „Invalid JWT“ (401) ab. Legacy-Keys (service_role/anon als JWT) brauchen beides.
+        if not self.config.key.startswith(("sb_secret_", "sb_publishable_")):
+            headers["Authorization"] = f"Bearer {self.config.key}"
         if json_body:
             headers["Content-Type"] = "application/json; charset=utf-8"
         if self.config.schema != "public":
@@ -337,12 +346,28 @@ class SupabaseClient:
                 or getattr(exc, "reason", "")
                 or "HTTP-Fehler"
             )
+            hint = str(error_payload.get("hint") or "")
+            if not hint and exc.code == 401:
+                key = self.config.key
+                if key.startswith("sb_publishable_"):
+                    hint = (
+                        "Der Publishable Key (sb_publishable_…) ist nur für den Browser gedacht und am "
+                        "/rest/v1/-Root nicht zugelassen. Für das Backend den Secret Key (sb_secret_…) "
+                        "in Supabase unter Project Settings → API Keys holen."
+                    )
+                elif key.startswith("sb_secret_"):
+                    hint = (
+                        "Secret Key prüfen (vollständig kopiert?) – neue sb_secret_…-Keys werden nur im "
+                        "apikey-Header gesendet, nicht als Authorization-Bearer."
+                    )
+                else:
+                    hint = "API-Key prüfen: Legacy service_role (JWT) oder neuer Secret Key (sb_secret_…)."
             raise SupabaseError(
                 message,
                 status=exc.code,
                 code=str(error_payload.get("code") or ""),
                 details=str(error_payload.get("details") or ""),
-                hint=str(error_payload.get("hint") or ""),
+                hint=hint,
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", exc)

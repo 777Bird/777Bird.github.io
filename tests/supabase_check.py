@@ -37,10 +37,12 @@ from server.supabase import (  # noqa: E402
 )
 
 API_KEY = "sb_secret_test_1234567890abcdef"
+PUBLISHABLE_KEY = "sb_publishable_test_1234567890"
+LEGACY_KEY = "legacy-service-role-test-key-1234567890"
 
 
 class MockHandler(BaseHTTPRequestHandler):
-    api_key = API_KEY
+    api_keys = {API_KEY, PUBLISHABLE_KEY, LEGACY_KEY}
     requests: list[dict] = []
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -69,11 +71,18 @@ class MockHandler(BaseHTTPRequestHandler):
         )
 
     def _authorized(self) -> bool:
-        if (
-            self.headers.get("apikey") != self.api_key
-            or self.headers.get("Authorization") != f"Bearer {self.api_key}"
-        ):
+        key = self.headers.get("apikey") or ""
+        if key not in self.api_keys:
             self._json(401, {"message": "Invalid API key", "code": "PGRST301"})
+            return False
+        if key.startswith(("sb_secret_", "sb_publishable_")):
+            # Neue Keys sind keine JWTs: Authorization-Bearer führt zu „Invalid JWT“.
+            if self.headers.get("Authorization"):
+                self._json(401, {"message": "Invalid JWT", "code": "PGRST301"})
+                return False
+            return True
+        if self.headers.get("Authorization") != f"Bearer {key}":
+            self._json(401, {"message": "Invalid JWT", "code": "PGRST301"})
             return False
         return True
 
@@ -85,6 +94,9 @@ class MockHandler(BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlsplit(self.path).path
         if path == "/rest/v1/":
+            if (self.headers.get("apikey") or "").startswith("sb_publishable_"):
+                self._json(401, {"message": "Unauthorized", "code": "PGRST301"})
+                return
             self._json(200, {"swagger": "2.0", "info": {"title": "Mock"}})
             return
         if path == "/rest/v1/items":
@@ -236,7 +248,28 @@ def main() -> int:
             ping_request = MockHandler.requests[-1]
             check(ping_request["path"] == "/rest/v1/", ping_request)
             check(ping_request["headers"].get("apikey") == API_KEY, "apikey-Header fehlt")
-            check(ping_request["headers"].get("authorization") == f"Bearer {API_KEY}", "Authorization fehlt")
+            check(
+                "authorization" not in ping_request["headers"],
+                "Neue sb_secret-Keys dürfen nicht als Authorization-Bearer gesendet werden",
+            )
+
+            # Legacy-JWT-Key (service_role) braucht apikey + Authorization: Bearer.
+            legacy_client = SupabaseClient(SupabaseConfig(url=base, key=LEGACY_KEY, timeout=5))
+            MockHandler.requests.clear()
+            check(legacy_client.ping()["ok"] is True, "Legacy-Key ping fehlgeschlagen")
+            legacy_headers = MockHandler.requests[-1]["headers"]
+            check(legacy_headers.get("apikey") == LEGACY_KEY, legacy_headers)
+            check(legacy_headers.get("authorization") == f"Bearer {LEGACY_KEY}", legacy_headers)
+
+            # Publishable Key ist am /rest/v1/-Root nicht zugelassen und liefert einen Hinweis.
+            publishable_client = SupabaseClient(SupabaseConfig(url=base, key=PUBLISHABLE_KEY, timeout=5))
+            try:
+                publishable_client.ping()
+            except SupabaseError as exc:
+                check(exc.status == 401, (exc.status, exc.code))
+                check("Publishable Key" in exc.hint and "Secret Key" in exc.hint, exc.hint)
+            else:
+                raise AssertionError("Publishable Key wurde am /rest/v1/-Root akzeptiert")
 
             MockHandler.requests.clear()
             rows = client.select(

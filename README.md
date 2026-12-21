@@ -539,7 +539,10 @@ Supabase-Datenbank bereit.
 2. Werte eintragen:
    - `url`: Projekt-URL aus dem Supabase-Dashboard, z. B. `https://<ref>.supabase.co` (HTTPS; `/rest/v1` wird
      automatisch ergänzt).
-   - `service_role_key`: Schlüssel aus *Project Settings → API → `service_role`*.
+   - `service_role_key`: Schlüssel aus *Settings → API Keys*. Für das Backend den **Secret Key** (`sb_secret_…`)
+     verwenden; alternativ funktioniert der ältere Legacy-`service_role`-Key (JWT, beginnt mit `eyJ…`). Das Feld
+     akzeptiert auch `secret_key` als Namen. **Nicht** den Publishable Key (`sb_publishable_…`) verwenden – der ist
+     für den Browser gedacht, hat nur `anon`-Rechte und wird am `/rest/v1/`-Root mit `401` abgelehnt.
    - optional `schema` (Standard `public`) und `timeout` (Sekunden, 1–120, Standard 15).
 3. `.gitignore` schließt `config/*.local.json`, `.env`, `.env.*` (außer `.env.example`), Datenbanken, Logs und
    Screenshots aus. `config/supabase.example.json` enthält nur Platzhalter (`DEIN-PROJECT-REF`, …) und darf
@@ -617,6 +620,10 @@ Typische Ursachen, wenn der Job trotz gesetzter Secrets „übersprungen“ meld
 Platzhalter, fehlende Werte, ungültige URLs (HTTP nur für localhost) oder ungültige Schemanamen werden mit einer
 klaren `SupabaseConfigError` abgelehnt. Der Schlüssel erscheint nie in `repr()`, Logs oder der CLI-Ausgabe (dort
 nur maskiert, z. B. `sb_sec…cdef`).
+
+Header-Verhalten des Clients: Der Schlüssel wird immer im `apikey`-Header gesendet. Nur Legacy-JWT-Keys (`eyJ…`)
+kommen zusätzlich als `Authorization: Bearer` mit; neue `sb_secret_…`/`sb_publishable_…`-Keys sind keine JWTs und
+würden im Bearer-Header als `Invalid JWT` (401) abgelehnt.
 
 ### Verbindung prüfen
 

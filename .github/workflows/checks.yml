@@ -127,4 +127,19 @@ jobs:
             echo "::warning::SUPABASE_URL oder SUPABASE_SERVICE_ROLE_KEY ist nicht als GitHub-Secret gesetzt – Supabase-Verbindungsprüfung wird übersprungen."
             exit 0
           fi
-          python scripts/check_supabase.py
+          set +e
+          output="$(python scripts/check_supabase.py --json 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          {
+            echo "### Supabase-Verbindungstest"
+            echo ""
+            echo '```json'
+            echo "$output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Supabase-Verbindungsprüfung fehlgeschlagen (Exit $status). Hinweis: Für das Backend den Secret Key (sb_secret_…) verwenden, nicht den Publishable Key. Details in der Job-Zusammenfassung."
+          fi
+          exit "$status"
