@@ -592,6 +592,21 @@ Wichtig zu wissen:
 - GitHub Pages eignet sich nur für das statische Frontend. Das Python-Backend (Auth, SQLite/Supabase) braucht
   einen eigenen Server; auf GitHub Pages darf niemals ein `service_role`-Key landen.
 - Pull Requests aus Forks erhalten keine Secrets; der Verbindungs-Job wird dort automatisch übersprungen.
+- Der Job gibt in einer Diagnose nur aus, **welche Secret-/Variablen-Namen sichtbar sind** (`true`/`false`), niemals
+  Werte. Als URL werden `SUPABASE_URL`, `SUPABASE_PROJECT_URL`, `SUPABASE_API_URL` (auch als Variable) akzeptiert,
+  als Key `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_KEY`,
+  `SERVICE_ROLE_KEY` und als Fallback für den Verbindungstest `SUPABASE_ANON_KEY` – jeweils ausschließlich als
+  Secret. Ein Key als *Variable* wird nicht verwendet, sondern als Warnung gemeldet.
+- Der Workflow nutzt `actions/checkout@v7` und `actions/setup-python@v7` (Node 24, keine Node-20-Warnung mehr).
+
+Typische Ursachen, wenn der Job trotz gesetzter Secrets „übersprungen“ meldet:
+
+1. Der Lauf wurde vor dem Speichern der Secrets gestartet → neuen Lauf starten (*Actions → Prüfungen → Run
+   workflow* oder neuen Commit pushen).
+2. Secrets liegen unter *Variables*, *Dependabot* oder *Codespaces* statt unter *Actions → Secrets*.
+3. Secrets wurden als *Environment-Secrets* angelegt; ohne `environment:` im Job sind sie nicht sichtbar.
+4. Abweichender Name oder anderes Repository als das, in dem der Workflow läuft. Prüfen mit
+   `gh secret list -R <owner>/<repo>` und `gh variable list -R <owner>/<repo>`.
 
 ### Auflösungsreihenfolge der Konfiguration
 

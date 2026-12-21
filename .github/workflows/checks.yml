@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Python einrichten
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -41,18 +41,84 @@ jobs:
     needs: tests
     env:
       # Repository-Secrets: Settings → Secrets and variables → Actions → Secrets
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      # Optionale Repository-Variable (Settings → … → Variables); sonst "public"
-      SUPABASE_SCHEMA: ${{ vars.SUPABASE_SCHEMA || 'public' }}
+      # URL: gängige Secret-Namen; die URL ist nicht geheim und darf auch als Variable liegen.
+      SUPABASE_URL: "${{ secrets.SUPABASE_URL || secrets.SUPABASE_PROJECT_URL || secrets.SUPABASE_API_URL || vars.SUPABASE_URL || vars.SUPABASE_PROJECT_URL }}"
+      # Key: ausschließlich Secrets (niemals Variables), gängige Namen als Alias.
+      SUPABASE_SERVICE_ROLE_KEY: "${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_KEY || secrets.SERVICE_ROLE_KEY || secrets.SUPABASE_ANON_KEY }}"
+      SUPABASE_SCHEMA: "${{ vars.SUPABASE_SCHEMA || secrets.SUPABASE_SCHEMA || 'public' }}"
+      # Diagnose: nur ob ein Name im Job sichtbar ist (true/false), niemals der Wert.
+      DIAG_SECRET_URL: "${{ secrets.SUPABASE_URL != '' }}"
+      DIAG_SECRET_PROJECT_URL: "${{ secrets.SUPABASE_PROJECT_URL != '' }}"
+      DIAG_SECRET_API_URL: "${{ secrets.SUPABASE_API_URL != '' }}"
+      DIAG_VAR_URL: "${{ vars.SUPABASE_URL != '' || vars.SUPABASE_PROJECT_URL != '' }}"
+      DIAG_SECRET_SERVICE_ROLE_KEY: "${{ secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}"
+      DIAG_SECRET_SERVICE_KEY: "${{ secrets.SUPABASE_SERVICE_KEY != '' }}"
+      DIAG_SECRET_SECRET_KEY: "${{ secrets.SUPABASE_SECRET_KEY != '' }}"
+      DIAG_SECRET_KEY: "${{ secrets.SUPABASE_KEY != '' }}"
+      DIAG_SECRET_SERVICE_ROLE: "${{ secrets.SERVICE_ROLE_KEY != '' }}"
+      DIAG_SECRET_ANON_KEY: "${{ secrets.SUPABASE_ANON_KEY != '' }}"
+      DIAG_VAR_SERVICE_ROLE_KEY: "${{ vars.SUPABASE_SERVICE_ROLE_KEY != '' }}"
+      DIAG_VAR_SERVICE_KEY: "${{ vars.SUPABASE_SERVICE_KEY != '' }}"
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Python einrichten
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Diagnose Secrets (nur Namen, keine Werte)
+        shell: bash
+        run: |
+          echo "Repository: ${{ github.repository }}"
+          echo "Event: ${{ github.event_name }} | Ref: ${{ github.ref }} | Actor: ${{ github.actor }}"
+          echo "Fork-PR: ${{ github.event.pull_request.head.repo.fork }}"
+          echo "--- Im Job sichtbar? (true = vorhanden, false = leer) ---"
+          echo "secrets.SUPABASE_URL: ${DIAG_SECRET_URL}"
+          echo "secrets.SUPABASE_PROJECT_URL: ${DIAG_SECRET_PROJECT_URL}"
+          echo "secrets.SUPABASE_API_URL: ${DIAG_SECRET_API_URL}"
+          echo "vars.SUPABASE_URL / vars.SUPABASE_PROJECT_URL: ${DIAG_VAR_URL}"
+          echo "secrets.SUPABASE_SERVICE_ROLE_KEY: ${DIAG_SECRET_SERVICE_ROLE_KEY}"
+          echo "secrets.SUPABASE_SERVICE_KEY: ${DIAG_SECRET_SERVICE_KEY}"
+          echo "secrets.SUPABASE_SECRET_KEY: ${DIAG_SECRET_SECRET_KEY}"
+          echo "secrets.SUPABASE_KEY: ${DIAG_SECRET_KEY}"
+          echo "secrets.SERVICE_ROLE_KEY: ${DIAG_SECRET_SERVICE_ROLE}"
+          echo "secrets.SUPABASE_ANON_KEY (Fallback, nur Verbindungstest): ${DIAG_SECRET_ANON_KEY}"
+          echo "vars.SUPABASE_SERVICE_ROLE_KEY (bitte Secret statt Variable): ${DIAG_VAR_SERVICE_ROLE_KEY}"
+          echo "vars.SUPABASE_SERVICE_KEY (bitte Secret statt Variable): ${DIAG_VAR_SERVICE_KEY}"
+
+          {
+            echo "### Supabase-Diagnose"
+            echo ""
+            echo "| Prüfung | Ergebnis |"
+            echo "| --- | --- |"
+            echo "| Repository | \`${{ github.repository }}\` |"
+            echo "| Event / Ref | \`${{ github.event_name }}\` / \`${{ github.ref }}\` |"
+            echo "| \`secrets.SUPABASE_URL\` | \`${DIAG_SECRET_URL}\` |"
+            echo "| \`vars.SUPABASE_URL\` | \`${DIAG_VAR_URL}\` |"
+            echo "| \`secrets.SUPABASE_SERVICE_ROLE_KEY\` | \`${DIAG_SECRET_SERVICE_ROLE_KEY}\` |"
+            echo "| \`secrets.SUPABASE_SERVICE_KEY\` (Alias) | \`${DIAG_SECRET_SERVICE_KEY}\` |"
+            echo "| \`secrets.SUPABASE_KEY\` (Alias) | \`${DIAG_SECRET_KEY}\` |"
+            echo "| \`secrets.SUPABASE_ANON_KEY\` (Fallback) | \`${DIAG_SECRET_ANON_KEY}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${DIAG_VAR_SERVICE_ROLE_KEY}" = "true" ] || [ "${DIAG_VAR_SERVICE_KEY}" = "true" ]; then
+            echo "::warning::Der Supabase-Key liegt als Repository-Variable statt als Secret vor. Bitte unter Settings → Secrets and variables → Actions → Secrets anlegen, die Variable löschen und den Schlüssel rotieren."
+          fi
+
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            echo "::warning::Supabase-Secrets sind in diesem Job nicht sichtbar. Prüfe: gleiches Repository (${{ github.repository }}), Tab 'Secrets' (nicht 'Variables', 'Dependabot' oder 'Codespaces'), exakte Namen SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY, keine Environment-Secrets, kein Fork-PR – und starte nach dem Anlegen einen NEUEN Lauf."
+            {
+              echo ""
+              echo "**Supabase-Secrets in diesem Job nicht sichtbar.** Mögliche Ursachen:"
+              echo "- Secret in einem anderen Repository angelegt (dieser Lauf ist in \`${{ github.repository }}\`)."
+              echo "- Falscher Tab: Es zählt *Settings → Secrets and variables → Actions → **Secrets*** (nicht *Variables*, *Dependabot* oder *Codespaces*)."
+              echo "- Abweichender Name (unterstützt werden \`SUPABASE_URL\`/\`SUPABASE_PROJECT_URL\`/\`SUPABASE_API_URL\` und \`SUPABASE_SERVICE_ROLE_KEY\`/\`SUPABASE_SERVICE_KEY\`/\`SUPABASE_SECRET_KEY\`/\`SUPABASE_KEY\`/\`SERVICE_ROLE_KEY\`)."
+              echo "- Secret liegt als *Environment-Secret* vor: entweder zu Repository-Secrets verschieben oder den Job mit passendem \`environment:\` versehen."
+              echo "- Der Lauf wurde vor dem Anlegen der Secrets gestartet: Nach dem Speichern einen neuen Lauf starten (*Actions → Prüfungen → Run workflow*)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verbindung prüfen (nur wenn Secrets gesetzt sind)
         shell: bash
