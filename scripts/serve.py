@@ -39,7 +39,7 @@ from server.api import MAX_BODY_BYTES, ApiApp, ApiRequest, ApiResponse  # noqa: 
 from server.config import Config  # noqa: E402
 
 NO_CACHE_SUFFIXES = {".html", ".json", ".mjs", ".js", ".css"}
-SENSITIVE_PREFIXES = ("/server", "/scripts", "/tests", "/config", "/.git", "/.env")
+SENSITIVE_PREFIXES = ("/server", "/scripts", "/tests", "/config", "/supabase", "/.git", "/.env")
 SENSITIVE_SUFFIXES = (
     ".py",
     ".pyc",
@@ -54,13 +54,18 @@ SENSITIVE_SUFFIXES = (
     ".log",
 )
 
+# Supabase-Verbindungen sind nur im Supabase-Browser-Modus nötig (dann steht in
+# assets/js/supabase-config.js eine echte Projekt-URL). Das Python-Backend selbst
+# spricht Supabase nur serverseitig an und braucht diese CSP-Ausnahme nicht.
+SUPABASE_CONNECT_SRC = "https://*.supabase.co wss://*.supabase.co"
+
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https://cdn.shopify.com; "
     "font-src 'self'; "
-    "connect-src 'self'; "
+    f"connect-src 'self' {SUPABASE_CONNECT_SRC}; "
     "base-uri 'self'; "
     "form-action 'self'; "
     "frame-ancestors 'none'; "

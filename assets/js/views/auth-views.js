@@ -423,6 +423,11 @@ export class RegisterView extends BaseAuthView {
     setFormBusy(form, true, 'Konto wird erstellt …');
     try {
       const user = await this.ctx.auth.register({ username, email, password });
+      if (!user) {
+        // Supabase-Projekt mit E-Mail-Bestätigung: Konto angelegt, aber noch keine Sitzung.
+        this._showConfirmationPending(email);
+        return;
+      }
       this.ctx.toast?.show({
         message: `Willkommen${user?.username ? `, ${user.username}` : ''}! Dein Konto wurde erstellt.`,
         duration: 4600,
@@ -434,6 +439,22 @@ export class RegisterView extends BaseAuthView {
     } finally {
       setFormBusy(form, false);
     }
+  }
+
+  _showConfirmationPending(email) {
+    const body = this.root?.querySelector('[data-auth-body]');
+    if (!body) return;
+    const loginHref = withWeiter(ROUTES.login, this._weiter());
+    body.innerHTML = `<div class="auth-result" data-auth-result>
+      <span class="auth-result__icon">${icon('mail')}</span>
+      <h2>Fast geschafft – bitte bestätige deine E-Mail-Adresse</h2>
+      <p>Wir haben dir eine Bestätigungs-E-Mail${email ? ` an <strong>${escapeHtml(email)}</strong>` : ''} geschickt. Öffne den Link in dieser E-Mail, um dein Konto zu aktivieren.</p>
+      <div class="auth-result__actions">
+        <a class="btn btn--primary" href="${escapeHtml(loginHref)}">Zur Anmeldung ${icon('arrowRight')}</a>
+      </div>
+      <p class="auth-result__hint">Danach kannst du dich anmelden und deine Sammlung auf allen deinen Geräten nutzen.</p>
+    </div>`;
+    body.querySelector('[data-auth-result] a')?.focus({ preventScroll: true });
   }
 }
 
@@ -532,9 +553,14 @@ export class ForgotPasswordView extends BaseAuthView {
 export class ResetPasswordView extends BaseAuthView {
   _render() {
     const token = (this.route?.query?.get('token') || '').trim();
+    // Supabase-Links melden den Nutzer bereits mit einer Recovery-Sitzung an;
+    // dann ist kein Token in der Route nötig (der Client nutzt die Sitzung).
+    const recovery =
+      typeof this.ctx.auth?.isRecoveryActive === 'function' && this.ctx.auth.isRecoveryActive();
     this._token = token;
-    if (!token) {
-      this._renderInvalid('Dieser Link zum Zurücksetzen ist unvollständig. Fordere einen neuen Link an.');
+    this._recovery = recovery;
+    if (!token && !recovery) {
+      this._renderInvalid('Dieser Link zum Zurücksetzen ist unvollständig oder abgelaufen. Fordere einen neuen Link an.');
       return;
     }
 

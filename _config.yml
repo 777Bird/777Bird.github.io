@@ -1,0 +1,11 @@
+# GitHub Pages (Jekyll-Build, sowohl im Pages-Workflow als auch bei Branch-Veröffentlichung):
+# nur die Website veröffentlichen. Backend, Konfiguration, Tests und SQL-Schema werden nicht mit ausgeliefert.
+# (Die App braucht keine Jekyll-Funktionen; index.html und assets/ bleiben unverändert.)
+exclude:
+  - server
+  - scripts
+  - tests
+  - config
+  - supabase
+  - README.md
+  - .github

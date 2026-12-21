@@ -2,6 +2,8 @@ import { APP_NAME, PLACEHOLDER_IMAGE, ROUTES, WISHLIST_ERROR_MESSAGES } from './
 import { createRouter, navigate, parseRoute } from './router.js';
 import { loadCatalog } from './services/catalog-loader.js';
 import { createApiClient } from './services/api-client.js';
+import { createSupabaseApiClient } from './services/supabase-client.js';
+import { resolveSupabaseBrowserConfig } from './supabase-config.js';
 import { AuthStore } from './services/auth-store.js';
 import {
   CollectionStorageError,
@@ -152,8 +154,23 @@ class App {
 
     this.preferences = createPreferences();
     this.toast = new ToastController(this.toastRegion);
-    this.api = createApiClient();
+
+    // Betriebsmodus: Supabase direkt im Browser (GitHub Pages) oder lokales Python-Backend (/api).
+    const supabaseConfig = resolveSupabaseBrowserConfig();
+    this.backendMode = supabaseConfig.mode;
+    if (supabaseConfig.problem) {
+      console.error(`Supabase-Konfiguration ungültig (${supabaseConfig.problem}): ${supabaseConfig.message}`);
+    }
+    this.api =
+      supabaseConfig.mode === 'supabase'
+        ? createSupabaseApiClient({
+            url: supabaseConfig.url,
+            publishableKey: supabaseConfig.publishableKey,
+          })
+        : createApiClient();
     this.auth = new AuthStore({ api: this.api });
+    // Im Supabase-Modus teilen sich Tabs die Sitzung über localStorage.
+    this.api.setExternalSessionListener?.((session) => this.auth.applyExternalSession(session));
 
     this.catalog = null;
     this.store = null;
@@ -182,10 +199,25 @@ class App {
     this._bindGlobalEvents();
     this._initAuthUi();
     await this._initGuestStores();
+    // Supabase hängt Tokens/Fehler an die Rücksprung-URL von E-Mail-Links
+    // (Passwort-Reset, Bestätigung). Das muss VOR dem Hash-Router passieren.
+    await this._handleAuthCallback();
     this.auth.subscribe((state, change) => this._handleAuthChange(state, change));
     await this.auth.init();
     await this._syncSession();
     await this._loadCatalogAndStart();
+  }
+
+  async _handleAuthCallback() {
+    if (typeof this.api.handleAuthCallback !== 'function') return;
+    try {
+      const result = await this.api.handleAuthCallback();
+      if (result?.error) {
+        console.warn('Supabase-E-Mail-Link konnte nicht verwendet werden:', result.error);
+      }
+    } catch (error) {
+      console.warn('Supabase-E-Mail-Link konnte nicht verwendet werden:', error);
+    }
   }
 
   _enhanceShell() {
@@ -602,6 +634,8 @@ class App {
     }
 
     this.catalog = catalog;
+    // Für den Supabase-Modus: nur Produkte aus dem aktuellen Katalog dürfen gespeichert werden.
+    this.api.setKnownProductIds?.(new Set(catalog.products.map((product) => String(product.id))));
     this.modal = new ProductModal({
       dialog: this.modalDialog,
       catalog,
@@ -672,6 +706,18 @@ class App {
 
     const authState = this.auth.getState();
 
+    // Recovery-Sitzung aus einem Passwort-Reset-Link: Wer zurück zur Anmeldung,
+    // Registrierung oder "Passwort vergessen" will, wird zuerst abgemeldet,
+    // damit die normale Weiterleitung angemeldeter Nutzer nicht greift.
+    if (
+      (route.name === 'login' || route.name === 'register' || route.name === 'forgotPassword') &&
+      authState.status === 'authenticated' &&
+      this.auth.isRecoveryActive()
+    ) {
+      void this._cancelRecoveryAndResume(route);
+      return;
+    }
+
     // Angemeldete Nutzer haben auf Anmelde-/Registrierungsseiten nichts verloren.
     if ((route.name === 'login' || route.name === 'register') && authState.status === 'authenticated') {
       const target = sanitizeReturnPath(route.query.get('weiter'), ROUTES.library);
@@ -728,6 +774,16 @@ class App {
       this.main.focus({ preventScroll: true });
     }
     this._afterRouteRendered();
+  }
+
+  async _cancelRecoveryAndResume(route) {
+    try {
+      await this.auth.cancelRecovery();
+    } catch (error) {
+      console.warn('Recovery-Sitzung konnte nicht verworfen werden:', error);
+    }
+    await this._syncSession();
+    this._handleRoute(route);
   }
 
   _afterRouteRendered() {

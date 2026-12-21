@@ -2,8 +2,9 @@
 """Prüfung der Supabase-Konfiguration und des REST-Clients (ohne echte Supabase-Instanz).
 
 Startet einen lokalen Mock-Server, der die PostgREST-Endpunkte nachbildet, und
-prüft Konfigurationsauflösung, Header, Filter, CRUD-Aufrufe, Fehlerabbildung
-sowie das CLI-Skript ``scripts/check_supabase.py``.
+prüft Konfigurationsauflösung, Header, Filter, CRUD-Aufrufe, Fehlerabbildung,
+das CLI-Skript ``scripts/check_supabase.py`` sowie das Einsetz-Skript
+``scripts/inject_supabase_config.py`` für den GitHub-Pages-Build.
 
 Aufruf:
   python tests/supabase_check.py
@@ -428,6 +429,67 @@ def main() -> int:
             check(API_KEY not in text_cli.stdout + text_cli.stderr, "Text-CLI gibt den Schlüssel aus")
             check("Verbindung: OK" in text_cli.stdout, text_cli.stdout)
             passed.append("CLI: Erfolg, falscher Schlüssel, Platzhalter, maskierte Ausgabe")
+
+            # --- Einsetz-Skript für die GitHub-Pages-Konfiguration (nur in einer Kopie)
+            inject_script = ROOT / "scripts" / "inject_supabase_config.py"
+            source_config = ROOT / "assets" / "js" / "supabase-config.js"
+            inject_target = tmp_path / "supabase-config.js"
+            inject_target.write_bytes(source_config.read_bytes())
+
+            def run_inject(url, key):
+                inject_env = {name: value for name, value in os.environ.items() if not name.startswith("SUPABASE_")}
+                inject_env["PYTHONUTF8"] = "1"
+                inject_env["PYTHONIOENCODING"] = "utf-8"
+                if url is not None:
+                    inject_env["SUPABASE_URL"] = url
+                if key is not None:
+                    inject_env["SUPABASE_PUBLISHABLE_KEY"] = key
+                return subprocess.run(
+                    [sys.executable, str(inject_script), "--config", str(inject_target)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=inject_env,
+                    timeout=60,
+                )
+
+            publishable = "sb_publishable_Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+            injected = run_inject(f"{base}/", publishable)
+            check(injected.returncode == 0, f"Einsetz-Skript fehlgeschlagen: {injected.stderr}")
+            injected_text = inject_target.read_text(encoding="utf-8")
+            check(f"export const SUPABASE_URL = '{base}';" in injected_text, "eingesetzte URL fehlt")
+            check(
+                f"export const SUPABASE_PUBLISHABLE_KEY = '{publishable}';" in injected_text,
+                "eingesetzter Publishable Key fehlt",
+            )
+            check(
+                publishable not in injected.stdout + injected.stderr and base not in injected.stdout + injected.stderr,
+                "Einsetz-Skript darf die Werte nicht ausgeben",
+            )
+            check(
+                "export function resolveSupabaseBrowserConfig" in injected_text
+                and "DEIN-PROJEKT" not in injected_text
+                and "DEIN_PUBLISHABLE_KEY" not in injected_text,
+                "übrige Konfigurationsdatei beschädigt oder Platzhalter übrig",
+            )
+
+            inject_target.write_bytes(source_config.read_bytes())
+            rejected_cases = (
+                ("Secret-Key", f"{base}/", "sb_secret_test_Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"),
+                ("Platzhalter-Key", f"{base}/", "DEIN_PUBLISHABLE_KEY"),
+                ("URL mit Pfad", f"{base}/rest/v1", publishable),
+                ("fehlende URL", None, publishable),
+                ("fehlender Key", f"{base}/", None),
+            )
+            for label, url, key in rejected_cases:
+                rejected = run_inject(url, key)
+                check(rejected.returncode != 0, f"{label} wurde akzeptiert")
+                check("FEHLER:" in rejected.stderr, f"{label}: keine Fehlermeldung ({rejected.stderr!r})")
+                check(
+                    inject_target.read_bytes() == source_config.read_bytes(),
+                    f"{label}: Konfigurationsdatei wurde trotz Fehler verändert",
+                )
+            passed.append("Einsetz-Skript: URL/Key aus Umgebungsvariablen, Secret-/Platzhalterablehnung")
     except Exception:  # noqa: BLE001
         print("FAIL  Supabase-Prüfung", file=sys.stderr)
         traceback.print_exc()

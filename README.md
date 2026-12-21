@@ -5,9 +5,12 @@ KKNEKKI-Produkte entdecken, deine Lieblingsstücke markieren und deine Sammlung 
 geräteübergreifend in einem Konto speichern kannst. Die Website ist ohne Anmeldung nutzbar; zum Speichern und
 Verwalten der eigenen Sammlung oder Wunschliste ist ein kostenloses Benutzerkonto nötig.
 
-Technisch besteht die App aus einem statischen Frontend (ES-Module, kein Build-Schritt) und einem Backend aus der
-Python-Standardbibliothek mit SQLite-Datenbank. Es gibt keine externen Laufzeit-Abhängigkeiten (kein Node, kein npm,
-keine zusätzlichen Python-Pakete).
+Technisch besteht die App aus einem statischen Frontend (ES-Module, kein Build-Schritt) und wahlweise einem lokalen
+Backend aus der Python-Standardbibliothek mit SQLite-Datenbank oder – für den Betrieb auf GitHub Pages – aus einer
+direkten Anbindung an Supabase (Auth + Postgres/PostgREST + Row Level Security) im Browser. Für GitHub Pages setzt
+ein Workflow die öffentlichen Supabase-Werte (Projekt-URL + Publishable Key) zur Build-Zeit aus
+GitHub-Secrets/-Variablen ein; im Repository stehen nur Platzhalter. Es gibt keine externen Laufzeit-Abhängigkeiten
+(kein Node, kein npm, keine zusätzlichen Python-Pakete).
 
 > Kein Shop: Es gibt keine Warenkörbe, Bestellungen, Bezahlung, Preise, Checkout- oder Kaufanimationen.
 > Die App ist ein unabhängiges, privates Sammlungs-Tool und steht in keiner offiziellen Verbindung zu KKNEKKI.
@@ -99,7 +102,8 @@ Produktion (`production`) wird kein Link in der API-Antwort ausgeliefert; der Ve
 
 Die Seite muss über den Server aufgerufen werden (nicht per Doppelklick als `file://` öffnen), weil sie ES-Module,
 `fetch` und die API nutzt. Für die Anzeige der Originalbilder wird eine Internetverbindung zu `cdn.shopify.com`
-benötigt; ohne Verbindung greift automatisch der lokale Platzhalter.
+benötigt; ohne Verbindung greift automatisch der lokale Platzhalter. Für den rein statischen Betrieb ohne
+Python-Server (GitHub Pages) siehe „Supabase direkt im Browser (GitHub Pages)“.
 
 ## Konten, Routen & Bedienung
 
@@ -153,14 +157,19 @@ benötigt; ohne Verbindung greift automatisch der lokale Platzhalter.
 kknekki-collection/
 ├─ index.html                    App-Shell: Header/Nav, Loading-Skelett, Footer, Dialog-, Toast-Container
 ├─ README.md
+├─ _config.yml                   Jekyll-Build (GitHub Pages): Backend, Tests, Konfiguration, SQL nicht veröffentlichen
 ├─ .gitignore                    schließt lokale Konfiguration/Secrets, Datenbanken, Logs aus
-├─ .github/workflows/checks.yml  GitHub Actions: Secret-Scan, Tests, optionale Supabase-Verbindungsprüfung
+├─ .github/workflows/
+│  ├─ checks.yml                 GitHub Actions: Secret-Scan, Tests, optionale Supabase-Verbindungsprüfung
+│  └─ pages.yml                  GitHub Actions: baut die Seite, setzt Supabase-URL/Key aus Secrets/Variablen ein, deployt
 ├─ config/
 │  ├─ supabase.example.json      Vorlage (ohne echte Werte, darf versioniert werden)
 │  └─ supabase.local.json        echte Projekt-URL + Service-Role-Key (per .gitignore ausgeschlossen)
 ├─ data/
 │  ├─ products.json              synchronisierter Katalog (Schema v1, 716 Produkte, keine Preisangaben)
 │  └─ kknekki.sqlite3            wird zur Laufzeit angelegt (Konten, Sessions, Sammlungen, Wunschlisten) – nicht ausliefern
+├─ supabase/
+│  └─ schema.sql                 Tabellen + Row Level Security für den Browser-Betrieb (idempotent)
 ├─ server/                       Backend nur mit Python-Standardbibliothek
 │  ├─ config.py                  Laufzeitkonfiguration aus Umgebungsvariablen (ENV, DB, SMTP, Rate-Limits)
 │  ├─ db.py                      SQLite-Schema (user_version 2 inkl. v1→v2-Migration), WAL, Transaktionen
@@ -180,6 +189,7 @@ kknekki-collection/
 │  └─ js/
 │     ├─ app.js                  App-Controller: Auth-/Store-Aufbau (Sammlung + Wunschliste), Router, Views, Toggle-Logik, Toasts
 │     ├─ config.js               Routen, Storage-Keys, API-Basis, Sync-Intervalle, Filter-/Sortieroptionen
+│     ├─ supabase-config.js      öffentliche Projekt-URL + Publishable Key, Moduswahl, Key-/URL-Prüfung
 │     ├─ router.js               Hash-Router inkl. Query-Parametern (?suche=…&farbe=…)
 │     ├─ components/
 │     │  ├─ account-menu.js      Kopfzeile: Gast-Links bzw. Benutzername + Dropdown-Menü
@@ -191,6 +201,7 @@ kknekki-collection/
 │     │  └─ toast.js             Toast-Controller
 │     ├─ services/
 │     │  ├─ api-client.js        fetch-Wrapper für /api inkl. CSRF-Header und ApiError
+│     │  ├─ supabase-client.js   Supabase Auth/PostgREST im Browser, gleiche request()-Schnittstelle wie /api
 │     │  ├─ auth-store.js        Auth-Zustand (loading/authenticated/guest), Login/Logout/Konto-API
 │     │  ├─ api-collection-adapter.js  Sammlungs-Adapter gegen die API inkl. Geräte-/Tab-Abgleich
 │     │  ├─ api-wishlist-adapter.js    Wunschlisten-Adapter gegen die API (eigener BroadcastChannel, kein Import)
@@ -206,18 +217,31 @@ kknekki-collection/
 │        └─ wishlist-view.js     „Wunschliste“
 ├─ scripts/
 │  ├─ serve.py                   Static- + API-Server (stdlib), Sicherheits-Header, CLI
+│  ├─ inject_supabase_config.py  setzt Supabase-URL/Publishable Key aus Secrets/Variablen zur Build-Zeit ein
 │  ├─ check_supabase.py          prüft Supabase-Konfiguration und REST-Verbindung (CLI)
 │  ├─ check_repo_secrets.py      verhindert Secrets/Datenbanken im Commit (lokal + CI)
 │  └─ sync_products.py           Katalog-Sync von kknekki.com (stdlib)
 └─ tests/
    ├─ api_check.py               Backend-/Sicherheitsprüfung (8 Gruppen, stdlib)
-   ├─ supabase_check.py          Supabase-Konfiguration/REST-Client gegen Mock-Server (6 Gruppen)
+   ├─ supabase_check.py          Supabase-Konfiguration/REST-Client/Einsetz-Skript gegen Mock-Server (7 Gruppen)
+   ├─ supabase_browser_check.py  Browser-Betrieb gegen Mock-Supabase (12 Gruppen, Playwright)
    └─ e2e_check.py               Playwright-End-to-End-Prüfung (20 Gruppen)
 ```
 
 ## Architektur, Datenbank & Authentifizierung
 
 ### Überblick
+
+Die App kennt zwei Betriebsarten, die über `assets/js/supabase-config.js` gewählt werden:
+
+- **Lokaler Modus** (Platzhalter in der Konfigurationsdatei): Das Python-Backend unter `/api/*` mit SQLite ist aktiv.
+  Läuft auf `scripts/serve.py` (Entwicklung, Tests) oder einem eigenen Server.
+- **Supabase-Browser-Modus** (echte öffentliche Projekt-URL + Publishable Key in der Konfigurationsdatei): Das
+  statische Frontend spricht direkt mit Supabase Auth (`/auth/v1`) und PostgREST (`/rest/v1`). Es wird kein `/api`
+  aufgerufen; GitHub Pages kann die Dateien dann ohne eigenen Server ausliefern. Details im Abschnitt
+  „Supabase direkt im Browser (GitHub Pages)“.
+
+Im lokalen Modus gilt:
 
 1. Der Browser lädt die statische App (`index.html`, JS-Module, CSS, Fonts) und den Katalog `data/products.json`.
 2. Beim Start fragt `AuthStore` über `GET /api/auth/me` den Sitzungszustand ab. Ohne gültige Sitzung ist man Gast.
@@ -227,6 +251,9 @@ kknekki-collection/
    über die Session dem angemeldeten Benutzer zu.
 5. Es gibt keine clientseitige Wahrheit für die Sammlung: Die Datenbank ist die einzige Quelle. Der Adapter hält nur
    einen Cache zur Anzeige und gleicht ihn mit dem Server ab.
+
+Im Supabase-Modus bleiben `AuthStore`, Adapter und Views unverändert; `assets/js/services/supabase-client.js` bildet
+dieselben Pfade und Antwortformate wie die lokale API ab und leitet sie auf Supabase Auth und PostgREST um.
 
 ### SQLite-Datenbank
 
@@ -303,10 +330,11 @@ für alle Konten; gezählt werden Fehlversuche (auch bei unbekannter E-Mail).
   unbekannte Methoden → `405` mit `Allow`, JSON-Fehlerobjekt `{ "error": { "code", "message", "fieldErrors"? } }`,
   `Cache-Control: no-store` auf allen API-Antworten, keine Stacktraces nach außen. Login-Fehler nennen nie, ob die
   E-Mail existiert („E-Mail-Adresse oder Passwort ist nicht korrekt.“); „Passwort vergessen“ antwortet immer gleich.
-- **Statischer Server**: liefert `/server`, `/scripts`, `/tests`, `/.git`, `/.env`, versteckte Dateien, Dateien mit
-  Endungen `.py/.pyc/.sqlite/.sqlite3/.db/.log` usw. sowie die konfigurierte Datenbankdatei nicht aus (404).
-  Sicherheits-Header: `Content-Security-Policy` (nur eigene Skripte, Bilder von `self`, `data:` und
-  `https://cdn.shopify.com`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
+- **Statischer Server**: liefert `/server`, `/scripts`, `/tests`, `/config`, `/supabase`, `/.git`, `/.env`, versteckte
+  Dateien, Dateien mit Endungen `.py/.pyc/.sql/.sqlite/.sqlite3/.db/.log` usw. sowie die konfigurierte Datenbankdatei
+  nicht aus (404). Sicherheits-Header: `Content-Security-Policy` (nur eigene Skripte, Bilder von `self`, `data:` und
+  `https://cdn.shopify.com`, Verbindungen zu `self` sowie `https://*.supabase.co`/`wss://*.supabase.co` für den
+  Supabase-Browser-Modus), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
   strict-origin-when-cross-origin`, `Permissions-Policy`, HSTS bei HTTPS (`X-Forwarded-Proto: https`).
   HTML/JS/CSS/JSON werden mit `no-cache` ausgeliefert, API-Antworten mit `no-store`.
 - **Logs**: Request-Logs enthalten keine Query-Strings, damit Reset-Tokens nicht im Zugriffslog landen. Der
@@ -376,6 +404,126 @@ Wichtige Fehlercodes: `400 invalid_json` / `invalid_reset_token`, `401 authentic
 
 Die App bildet die Fehler in `assets/js/views/auth-views.js` als verständliche Feld- und Formularfehler ab. Das
 Sitzungstoken selbst wird nie im JSON zurückgegeben – nur im `HttpOnly`-Cookie.
+
+### Supabase direkt im Browser (GitHub Pages)
+
+Für den Betrieb ohne eigenen Python-Server (z. B. auf GitHub Pages) kann die App Konten, Sammlung und Wunschliste
+direkt gegen Supabase sprechen. GitHub Pages liefert dann nur die statischen Dateien aus; Supabase Auth übernimmt
+Registrierung, Login, E-Mail-Bestätigung und Passwort-Reset, PostgREST die Tabellen.
+
+**Moduswahl**: In `assets/js/supabase-config.js` stehen zwei öffentliche Werte:
+
+```js
+export const SUPABASE_URL = 'https://<ref>.supabase.co';
+export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_…'; // oder Legacy-anon-JWT
+```
+
+- Sind beide Werte gesetzt und gültig, nutzt `app.js` den fetch-basierten Client `assets/js/services/supabase-client.js`;
+  `/api` wird nie aufgerufen.
+- Solange die Platzhalter (`DEIN-PROJEKT…`, `DEIN_PUBLISHABLE_KEY`) stehen, bleibt der lokale Modus gegen das
+  Python-Backend aktiv (Entwicklung, `tests/e2e_check.py`).
+- Ein Secret-/`service_role`-Key, ein halb ausgefülltes Paar, eine URL mit Pfad oder ein sonst ungültiger Schlüssel
+  werden abgelehnt: Die App bleibt im lokalen Modus und schreibt einen Fehler in die Browser-Konsole. Ein Secret-Key
+  wird dabei niemals an Supabase gesendet.
+- Im Repository stehen nur die Platzhalter. Für GitHub Pages setzt der Workflow `.github/workflows/pages.yml` die
+  echten Werte zur Build-Zeit aus GitHub-Secrets/-Variablen ein (siehe Einrichtung).
+
+**Einrichtung**:
+
+1. Im Supabase-Dashboard unter *SQL Editor* den Inhalt von `supabase/schema.sql` ausführen. Das Skript ist idempotent
+   und legt `collection_items` und `wishlist_items` an (Spalten `user_id uuid`, `product_id text`, `added_at`,
+   `created_at`; Schlüssel `(user_id, product_id)`), aktiviert Row Level Security und erteilt nur `authenticated`
+   Zugriff. Policies beschränken jede Zeile auf `auth.uid() = user_id`.
+2. *Authentication → URL Configuration*: `Site URL` auf die Pages-Adresse setzen (z. B.
+   `https://<name>.github.io/<repo>/`) und unter *Redirect URLs* `https://<name>.github.io/<repo>/**`, die genaue
+   Adresse `https://<name>.github.io/<repo>/` sowie optional `http://localhost:8080/**` eintragen. Ohne diese Einträge
+   landen Bestätigungs- und Reset-Links nicht in der App.
+3. Projekt-URL und Publishable Key als GitHub-**Secret oder -Variable** hinterlegen (*Settings → Secrets and
+   variables → Actions*):
+   - `SUPABASE_URL` = `https://<ref>.supabase.co` (kann mit dem bestehenden Secret des Verbindungstests geteilt
+     werden; Aliase: `SUPABASE_PROJECT_URL`, `SUPABASE_API_URL`)
+   - `SUPABASE_PUBLISHABLE_KEY` = Publishable Key (`sb_publishable_…`, alternativ ein Legacy-`anon`-JWT; Alias:
+     `SUPABASE_ANON_KEY`)
+   Beide Werte sind öffentlich; im Repository stehen weiterhin nur die Platzhalter. **Niemals** den
+   `SUPABASE_SERVICE_ROLE_KEY` oder einen `sb_secret_…`-Key als `SUPABASE_PUBLISHABLE_KEY` hinterlegen – das
+   Einsetz-Skript lehnt ihn ab.
+4. In GitHub unter *Settings → Pages → Build and deployment* als *Source* **GitHub Actions** wählen. Der Workflow
+   `.github/workflows/pages.yml` läuft bei jedem Push auf `main` (und manuell über *Actions → GitHub Pages → Run
+   workflow*):
+   - `scripts/inject_supabase_config.py` setzt `SUPABASE_URL` und `SUPABASE_PUBLISHABLE_KEY` aus Secrets/Variablen in
+     `assets/js/supabase-config.js` ein – nur im Build-Arbeitsverzeichnis, nicht im Repository. Das Skript prüft URL
+     und Schlüssel nach denselben Regeln wie die App und lehnt Secret-Keys ab.
+   - `actions/jekyll-build-pages` baut die statische Seite nach `_site` (`_config.yml` hält `server/`, `scripts/`,
+     `tests/`, `config/`, `supabase/`, `README.md` und `.github` heraus).
+   - `actions/upload-pages-artifact` und `actions/deploy-pages` veröffentlichen das Artefakt. Öffentlich erreichbar
+     sind nur `index.html`, `assets/` (mit der eingesetzten `supabase-config.js`) und `data/products.json`.
+   - Fehlt einer der beiden Werte oder ist er ungültig, bricht der Build mit klarer Meldung ab; das zuletzt
+     veröffentlichte Deployment bleibt online.
+5. Nach dem ersten Lauf die Pages-URL öffnen und Registrierung (inkl. Bestätigungs-E-Mail), Anmeldung, Sammlung,
+   Wunschliste und Passwort-Reset prüfen.
+
+**Hinweis zur Pages-Quelle**: Wird Pages stattdessen klassisch aus dem Branch veröffentlicht (*Deploy from a branch*),
+bleiben dort die Platzhalter aktiv. Die App läuft dann im lokalen Modus und ruft `/api/...` auf, was GitHub Pages mit
+`405` beantwortet. Für den Browser-Modus muss die Quelle *GitHub Actions* sein.
+
+**Lokale Alternative**: Für Entwicklung mit einem echten Supabase-Projekt können dieselben Umgebungsvariablen lokal
+gesetzt und `python scripts/inject_supabase_config.py` ausgeführt werden (schreibt in
+`assets/js/supabase-config.js`). Die Datei ist dann lokal geändert und darf nicht mit echten Werten committet werden;
+vor dem Commit die Platzhalter wiederherstellen (z. B. `git checkout -- assets/js/supabase-config.js`).
+
+**Anmeldung und Sitzung**:
+
+- Die Supabase-Session (Access-/Refresh-Token, Nutzerdaten) liegt unter `kknekki.supabase.session.v1` im
+  `localStorage`; Sammlungs- und Wunschlistendaten liegen ausschließlich in Supabase.
+- Access-Tokens werden 30 Sekunden vor Ablauf automatisch erneuert. Bei einer `401` versucht der Client einmalig einen
+  Refresh und wiederholt die Anfrage; schlägt auch das fehl, wird die Sitzung gelöscht und der bestehende
+  Sitzungsablauf-Flow (Gastzustand, Toast, erneute Anmeldung) greift.
+- Ein `storage`-Event übernimmt An- und Abmeldungen zwischen Tabs; Sammlung und Wunschliste nutzen wie im lokalen
+  Modus `BroadcastChannel`, Fokus/Visibility und den 20-Sekunden-Abgleich.
+- Der Benutzername liegt in `auth.users.user_metadata.username`; eine zusätzliche Profiltabelle ist nicht nötig. Die
+  Kontoeinstellungen ändern ihn per `PUT /auth/v1/user`, die E-Mail-Adresse bleibt unverändert.
+- Sammlung und Wunschliste werden per PostgREST gelesen/geschrieben (`collection_items`, `wishlist_items`), inklusive
+  idempotentem Hinzufügen per Upsert (`on_conflict=user_id,product_id`, `resolution=ignore-duplicates`), Entfernen mit
+  `return=representation`, Import (max. 2000, nur fehlende Einträge) und Zählung per `Prefer: count=exact`. Der Client
+  filtert zusätzlich explizit `user_id=eq.<uid>`; Produkt-IDs werden wie im Backend validiert und – sobald der
+  Katalog geladen ist – gegen die bekannten Katalog-IDs geprüft.
+
+**E-Mail-Bestätigung und Passwort-Reset**:
+
+- Ist „Confirm email“ aktiv (Supabase-Standard), liefert die Registrierung noch keine Sitzung. Die App zeigt dann
+  „Fast geschafft – bitte bestätige deine E-Mail-Adresse“ mit Link zur Anmeldung statt einer Weiterleitung. Ist die
+  Bestätigung aus, ist man nach der Registrierung sofort angemeldet.
+- `POST /auth/v1/recover` verschickt den Reset-Link. Bevorzugt nutzt der Client PKCE (`?code=…`, Verifier im
+  `localStorage`); ebenso werden `?token_hash=…&type=recovery` (`POST /auth/v1/verify`) und der Implicit-Flow
+  (`#access_token=…`) verarbeitet. `app.js` wertet die Rücksprung-URL vor dem Hash-Router aus und entfernt
+  Tokens/Fehler aus der Adresszeile; die Route bleibt `#/passwort-zuruecksetzen`.
+- Eine Recovery-Sitzung ist nur für das Setzen eines neuen Passworts gültig. Wer auf „Zurück zur Anmeldung“,
+  Registrierung oder „Passwort vergessen“ wechselt, wird zuvor abgemeldet. Nach dem Reset beendet der Client alle
+  Sitzungen (`scope=global`), nach einer Passwortänderung alle anderen (`scope=others`).
+- Beim Passwort ändern authentifiziert sich die App mit dem aktuellen Passwort neu (Supabase verlangt das nicht selbst)
+  und übernimmt die neue Sitzung für dieses Gerät; falsches aktuelles Passwort erscheint als Feldfehler.
+
+**Sicherheit**:
+
+- Im Browser darf ausschließlich der Publishable Key (`sb_publishable_…`) oder ein Legacy-`anon`-JWT stehen. Der
+  Secret-Key/`service_role`-Key umgeht RLS und gehört nur in Server/CI; `scripts/check_repo_secrets.py` lehnt ihn im
+  Repository ab (ein `anon`-JWT ist nur in `assets/js/supabase-config.js` erlaubt, ein `service_role`-JWT nirgends).
+- Der Datenschutz kommt aus RLS in `supabase/schema.sql`: Grants nur für `authenticated`, Policies auf `auth.uid()`,
+  zusätzlich filtert der Client explizit `user_id`. Direkte Fremdzugriffe scheitern mit `403`/`42501` oder liefern
+  keine Zeilen.
+- Publishable Key und Projekt-URL sind öffentlich. Im Repository stehen nur Platzhalter; für GitHub Pages kommen die
+  echten Werte aus GitHub-Secrets/-Variablen und landen im veröffentlichten `assets/js/supabase-config.js` – dort
+  sind sie wie bei jeder Browser-App sichtbar. Datenbankpasswort, SMTP-Zugangsdaten und Secret Keys bleiben aus dem
+  Repository und aus GitHub Pages heraus.
+- GitHub Pages erlaubt keine eigenen HTTP-Header; die CSP mit `connect-src` für Supabase gilt nur beim lokalen
+  Python-Server. Auf Pages schützen Supabase Auth und RLS die Daten.
+- `_config.yml` sorgt dafür, dass beim Jekyll-Build (Pages-Workflow oder Branch-Veröffentlichung) `server/`,
+  `scripts/`, `tests/`, `config/`, `supabase/`, `README.md` und `.github` nicht mit veröffentlicht werden. Auf GitHub
+  selbst (Repository-Ansicht) sind versionierte Dateien natürlich sichtbar – dort dürfen niemals Secrets liegen.
+- GitHub Pages beantwortet direkte `POST`-Aufrufe an `/api/...` mit `405`; die App ruft im Supabase-Modus
+  grundsätzlich kein `/api` auf.
+- Erscheint nach dem Einrichten ein Hinweis auf fehlende Tabellen (`schema_missing`, Code `42P01`/`PGRST205`), wurde
+  `supabase/schema.sql` noch nicht ausgeführt; bei `42501`/RLS-Hinweisen die Grants und Policies aus dem Skript prüfen.
 
 ## Produktdaten synchronisieren
 
@@ -528,10 +676,11 @@ Supabase-Anbindung nutzt zusätzlich die nicht versionierte Datei `config/supaba
 ## Supabase-Anbindung
 
 Das Backend enthält eine optionale Supabase-Anbindung, die ohne Zusatzpakete über die PostgREST-REST-API
-(`https://<ref>.supabase.co/rest/v1`) arbeitet. **Die bestehende SQLite-Datenbank bleibt unverändert die aktive
-Datenhaltung der App** (Konten, Sessions, Sammlung, Wunschliste); `server/supabase.py` stellt Konfiguration,
-Verbindungsprüfung und einen Tabellen-Client (`select`, `insert` mit Upsert, `update`, `delete`, `rpc`) für die
-Supabase-Datenbank bereit.
+(`https://<ref>.supabase.co/rest/v1`) arbeitet. **Im lokalen Modus bleibt die SQLite-Datenbank die aktive Datenhaltung
+der App** (Konten, Sessions, Sammlung, Wunschliste); `server/supabase.py` stellt Konfiguration, Verbindungsprüfung und
+einen Tabellen-Client (`select`, `insert` mit Upsert, `update`, `delete`, `rpc`) für die Supabase-Datenbank bereit.
+**Im Supabase-Browser-Modus** (GitHub Pages) übernimmt Supabase dagegen direkt im Browser Konten, Sammlung und
+Wunschliste (siehe „Supabase direkt im Browser (GitHub Pages)“).
 
 ### Konfigurationsdatei (nicht auf GitHub)
 
@@ -562,18 +711,22 @@ git status --short                                 # supabase.local.json darf ni
 ### Secrets für GitHub (GitHub Actions)
 
 Damit die Supabase-Zugangsdaten weder im Repository noch in Workflow-Dateien stehen, werden sie als
-**verschlüsselte Repository-Secrets** hinterlegt und vom Workflow nur zur Laufzeit als Umgebungsvariablen
-injiziert:
+**verschlüsselte Repository-Secrets** (oder bei öffentlichen Werten als Variablen) hinterlegt und vom Workflow nur
+zur Laufzeit als Umgebungsvariablen injiziert:
 
 1. Auf GitHub: *Settings → Secrets and variables → Actions* → **New repository secret** anlegen:
    - `SUPABASE_URL` = `https://<ref>.supabase.co`
-   - `SUPABASE_SERVICE_ROLE_KEY` = `service_role`-Schlüssel
+   - `SUPABASE_SERVICE_ROLE_KEY` = `service_role`-Schlüssel (nur für Verbindungstest/Backend, niemals für Pages)
+   - `SUPABASE_PUBLISHABLE_KEY` = Publishable Key (`sb_publishable_…` oder Legacy-anon-JWT) für den
+     Supabase-Browser-Modus auf GitHub Pages – darf als Secret **oder** Variable liegen; alternativ wird
+     `SUPABASE_ANON_KEY` als Alias akzeptiert
    - optional als **Variable** (nicht Secret): `SUPABASE_SCHEMA` (Standard `public`)
 2. Alternativ per GitHub CLI (`gh`):
 
    ```powershell
    gh secret set SUPABASE_URL --body "https://<ref>.supabase.co"
    gh secret set SUPABASE_SERVICE_ROLE_KEY --body "<service_role-key>"
+   gh secret set SUPABASE_PUBLISHABLE_KEY --body "<publishable-key>"
    # optional: gh variable set SUPABASE_SCHEMA --body "public"
    ```
 
@@ -584,23 +737,33 @@ injiziert:
    - **Supabase-Verbindung prüfen**: setzt `SUPABASE_URL` und `SUPABASE_SERVICE_ROLE_KEY` aus den Secrets als
      Umgebungsvariablen und führt `python scripts/check_supabase.py` aus. Fehlen die Secrets, wird der Job mit
      Warnung übersprungen (kein Fehlschlag).
+4. `.github/workflows/pages.yml` veröffentlicht die App auf GitHub Pages (siehe „Supabase direkt im Browser
+   (GitHub Pages)“): Er setzt `SUPABASE_URL` und `SUPABASE_PUBLISHABLE_KEY` aus Secrets/Variablen über
+   `scripts/inject_supabase_config.py` in das Build-Arbeitsverzeichnis ein, baut die statische Seite mit Jekyll und
+   deployt das Artefakt über `actions/deploy-pages`. Der `service_role`-Key wird in diesem Workflow nicht verwendet.
 
 Wichtig zu wissen:
 
 - GitHub Secrets sind ausschließlich in GitHub Actions verfügbar (verschlüsselt gespeichert, in Logs maskiert).
-  Sie stehen weder dem Browser noch einem statischen GitHub-Pages-Deployment zur Verfügung.
+  Der Pages-Workflow nutzt die öffentlichen Supabase-Werte (URL + Publishable Key) zur Build-Zeit und schreibt sie in
+  das veröffentlichte `assets/js/supabase-config.js`; im Browser sind sie wie bei jeder Browser-App sichtbar. Der
+  `service_role`-Key wird dort niemals eingesetzt.
 - Der `service_role`-Key bleibt reines Server-Secret. Für den laufenden Python-Server dieselben
   Umgebungsvariablen setzen (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, optional `SUPABASE_SCHEMA`) oder die
   nicht versionierte `config/supabase.local.json` verwenden.
-- GitHub Pages eignet sich nur für das statische Frontend. Das Python-Backend (Auth, SQLite/Supabase) braucht
-  einen eigenen Server; auf GitHub Pages darf niemals ein `service_role`-Key landen.
+- GitHub Pages liefert nur statische Dateien. Entweder läuft das Python-Backend auf einem eigenen Server, oder die App
+  nutzt den Supabase-Browser-Modus (siehe „Supabase direkt im Browser (GitHub Pages)“) – auf GitHub Pages darf niemals
+  ein `service_role`-Key landen. Voraussetzung für den Browser-Modus ist die Pages-Quelle *GitHub Actions*; bei
+  *Deploy from a branch* bleiben die Platzhalter aktiv.
 - Pull Requests aus Forks erhalten keine Secrets; der Verbindungs-Job wird dort automatisch übersprungen.
 - Der Job gibt in einer Diagnose nur aus, **welche Secret-/Variablen-Namen sichtbar sind** (`true`/`false`), niemals
   Werte. Als URL werden `SUPABASE_URL`, `SUPABASE_PROJECT_URL`, `SUPABASE_API_URL` (auch als Variable) akzeptiert,
   als Key `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_KEY`,
   `SERVICE_ROLE_KEY` und als Fallback für den Verbindungstest `SUPABASE_ANON_KEY` – jeweils ausschließlich als
   Secret. Ein Key als *Variable* wird nicht verwendet, sondern als Warnung gemeldet.
-- Der Workflow nutzt `actions/checkout@v7` und `actions/setup-python@v7` (Node 24, keine Node-20-Warnung mehr).
+- Die Workflows nutzen `actions/checkout@v7`, `actions/setup-python@v7` und (im Pages-Workflow)
+  `actions/configure-pages@v6`, `actions/jekyll-build-pages@v1`, `actions/upload-pages-artifact@v5` sowie
+  `actions/deploy-pages@v5` (Node 24, keine Node-20-Warnung mehr).
 
 Typische Ursachen, wenn der Job trotz gesetzter Secrets „übersprungen“ meldet:
 
@@ -683,13 +846,37 @@ Datenbanken, Logs oder Supabase-Secrets/JWTs/private Schlüssel im Repository la
 python tests/supabase_check.py
 ```
 
-Startet einen lokalen Mock-Server, der PostgREST nachbildet, und prüft in 6 Gruppen: Konfigurationsdatei,
+Startet einen lokalen Mock-Server, der PostgREST nachbildet, und prüft in 7 Gruppen: Konfigurationsdatei,
 Schlüsselmaskierung und URL-Normalisierung; Platzhalter-/Datei-/URL-/Schema-Validierung; Umgebungsvariablen und
 Vorrang der Quellen; Client-Header, Filter und Select/Insert/Update/Delete/RPC; Fehlerabbildung, Filterpflicht,
-Namensvalidierung und Netzwerkfehler; sowie das CLI-Skript `scripts/check_supabase.py` (Erfolg, falscher Schlüssel,
-Platzhalter, maskierte Textausgabe). Echte Supabase-Zugangsdaten sind nicht nötig.
+Namensvalidierung und Netzwerkfehler; das CLI-Skript `scripts/check_supabase.py` (Erfolg, falscher Schlüssel,
+Platzhalter, maskierte Textausgabe); sowie `scripts/inject_supabase_config.py` für den Pages-Build (URL/Key aus
+Umgebungsvariablen in eine Kopie von `supabase-config.js`, Ablehnung von Secret-/Platzhalter-Key, Pfad-URL und
+fehlenden Werten, unveränderte Datei bei Fehlern). Echte Supabase-Zugangsdaten sind nicht nötig.
+
+### Supabase-Browserprüfung (Mock, ohne echte Supabase-Instanz)
+
+```powershell
+python tests/supabase_browser_check.py
+# optional sichtbarer Browser:
+python tests/supabase_browser_check.py --headed
+```
+
+Voraussetzungen wie bei der End-to-End-Prüfung (Playwright + Chrome/Edge). Ein lokaler Mock-Server liefert die echte
+App aus, überschreibt `assets/js/supabase-config.js` dynamisch mit einer Test-Projekt-URL und einem Test-Publishable-Key
+und bildet Supabase Auth (`/auth/v1/*`) sowie PostgREST (`/rest/v1/*`) nach; `/api` wird bewusst nicht angeboten.
+Geprüft werden in 12 Gruppen: Konfigurationsschutz (Platzhalter, Secret-Key-Ablehnung, `anon`/`service_role`-Erkennung,
+Client lehnt Secrets ab); Registrierung mit E-Mail-Bestätigung und clientseitiger Validierung; Login vor/nach
+Bestätigung; Sammlung und Wunschliste über PostgREST (Upsert, Entfernen, Undo, getrennte Tabellen, Header); Persistenz
+über Neuladen und automatischer Token-Refresh; Tab-Sync (`BroadcastChannel` und `storage`-Event); Kontoeinstellungen
+(Name, Passwort mit Re-Authentifizierung und `scope=others`); Abmelden und Anmeldung mit neuem Passwort; Passwort-Reset
+per PKCE-Code-Link inkl. `scope=global`; ungültige/abgelaufene Links (`error`-Parameter); Implicit-Fragment und Abbruch
+einer Recovery-Sitzung; `token_hash`-Link inkl. Einmal-Verwendung; zweites Konto mit Sofort-Login, Datenisolation und
+RLS-Gegenprobe. Zusätzlich prüft der Lauf, dass im Supabase-Modus kein `/api`-Aufruf erfolgt. Dauer ca. 15 Sekunden.
 
 ### End-to-End-Prüfung mit Playwright
+
+Diese Prüfung deckt den lokalen Modus gegen das Python-Backend ab (Platzhalter in `supabase-config.js`).
 
 Voraussetzungen: `pip install playwright` sowie ein installiertes Chrome/Edge (Pfad über `KKNEKKI_BROWSER`
 überschreibbar; sonst werden übliche Installationspfade und Playwrights Chrome-Kanal probiert).
@@ -789,6 +976,20 @@ visuell per Screenshot geprüft.
   im Konto gespeichert.
 - Die E-Mail-Adresse ist im Konto nicht änderbar; Benutzername und Passwort lassen sich in den Kontoeinstellungen
   ändern. Eine Kontolöschung ist nicht implementiert.
+- Im Supabase-Browser-Modus liegt die Sitzung (Access-/Refresh-Token) im `localStorage` des Browsers – wie bei
+  Supabase-üblich ohne `HttpOnly`-Cookie. Wer auf einem gemeinsamen Gerät arbeitet, sollte sich abmelden. Die
+  Tab-Synchronisation von Sammlung und Wunschliste bleibt auf `BroadcastChannel`/Fokus begrenzt; der 20-Sekunden-Abgleich
+  lädt beide bei Sichtbarkeit neu.
+- GitHub Pages liefert keine eigenen Header (keine CSP, kein HSTS); die Sicherheit hängt dort von Supabase Auth und der
+  RLS-Konfiguration aus `supabase/schema.sql` ab. Nach Änderungen an `supabase/schema.sql` muss das Skript erneut im
+  SQL Editor ausgeführt werden.
+- GitHub Pages muss als Quelle *GitHub Actions* nutzen (`.github/workflows/pages.yml`), damit Projekt-URL und
+  Publishable Key zur Build-Zeit aus den GitHub-Secrets/-Variablen in `assets/js/supabase-config.js` eingesetzt
+  werden. Bei *Deploy from a branch* bleiben die Platzhalter aktiv (lokaler Modus; `/api`-Aufrufe beantwortet Pages
+  mit `405`). Fehlen `SUPABASE_URL` oder `SUPABASE_PUBLISHABLE_KEY` oder ist der Wert ungültig, schlägt der
+  Pages-Build mit klarer Meldung fehl und das zuletzt veröffentlichte Deployment bleibt online.
+- Die in `tests/supabase_browser_check.py` geprüften Flows laufen gegen einen Mock; der erste echte Test gegen das
+  Supabase-Projekt erfolgt durch Registrieren/Anmelden auf der Pages-URL (inkl. Bestätigungs-E-Mail und Passwort-Reset).
 - Auf sehr schmalen Displays (320 px) werden lange Select-Texte wie „Alle Kategorien“ nativ mit Ellipse
   gekürzt; die Beschriftung bleibt über das Label und die Auswahl selbst verständlich.
 - Der Fortschritt wird auf eine Nachkommastelle gerundet (z. B. `0,1 %` bei 1 von 716 Produkten).

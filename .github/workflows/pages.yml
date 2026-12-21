@@ -1,0 +1,71 @@
+name: GitHub Pages
+
+# Veröffentlicht die statische App über GitHub Actions.
+# Die öffentlichen Supabase-Werte (Projekt-URL + Publishable Key) werden NUR zur
+# Build-Zeit aus GitHub-Secrets/-Variablen in assets/js/supabase-config.js
+# eingesetzt und landen ausschließlich im veröffentlichten Artefakt (_site).
+# Voraussetzung: Settings → Pages → Build and deployment → Source = "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Seite bauen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v7
+
+      - name: GitHub Pages konfigurieren
+        uses: actions/configure-pages@v6
+
+      - name: Python einrichten
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Supabase-Konfiguration aus Secrets/Variablen einsetzen
+        env:
+          # Beide Werte sind öffentlich und dürfen als Secret ODER Variable liegen.
+          # Alias-Fallbacks berücksichtigen die im Prüf-Workflow verwendeten Namen.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || secrets.SUPABASE_PROJECT_URL || vars.SUPABASE_PROJECT_URL || secrets.SUPABASE_API_URL || vars.SUPABASE_API_URL }}
+          # NIEMALS den Secret-/service_role-Key hier eintragen: Der Browser braucht
+          # den Publishable Key (sb_publishable_… oder Legacy-anon-JWT); das Skript
+          # lehnt Secret-Keys ab.
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+        run: python scripts/inject_supabase_config.py
+
+      - name: Jekyll-Build (statische Seite)
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+
+      - name: Artefakt hochladen
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./_site
+
+  deploy:
+    name: Seite veröffentlichen
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages deployen
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -16,6 +16,8 @@ Exit 0 = sauber, Exit 1 = Fund (Details ohne Ausgabe des eigentlichen Werts).
 
 from __future__ import annotations
 
+import base64
+import json
 import re
 import shutil
 import subprocess
@@ -25,6 +27,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", ".mypy_cache"}
+
+# In dieser Datei ist ein Legacy-"anon"-JWT öffentlich erlaubt (Supabase-Browser-Client).
+# Ein service_role-JWT oder Secret Key bleibt dort verboten.
+PUBLIC_BROWSER_CONFIG_FILES = {"assets/js/supabase-config.js"}
 
 FORBIDDEN_PATHS = (
     (re.compile(r"(?:^|/)config/[^/]+\.local\.json$", re.IGNORECASE), "lokale Supabase-Konfiguration"),
@@ -111,6 +117,24 @@ def _read_text_lines(path: Path) -> list[str] | None:
     return data.decode("utf-8", errors="replace").splitlines()
 
 
+def _jwt_role(token: str) -> str | None:
+    """Liest die role-Angabe aus einem JWT-Payload (ohne Signaturprüfung)."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    payload = parts[1] + "=" * (-len(parts[1]) % 4)
+    try:
+        data = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+    except Exception:  # noqa: BLE001
+        return None
+    role = data.get("role") if isinstance(data, dict) else None
+    return role if isinstance(role, str) else None
+
+
+def _is_allowed_public_jwt(rel: str, token: str) -> bool:
+    return rel in PUBLIC_BROWSER_CONFIG_FILES and token.startswith("eyJ") and _jwt_role(token) == "anon"
+
+
 def main() -> int:
     git_files = _git_candidates()
     if git_files is not None:
@@ -135,7 +159,15 @@ def main() -> int:
         scanned += 1
         for line_number, line in enumerate(lines, start=1):
             for label, pattern in SECRET_PATTERNS:
-                if pattern.search(line):
+                flagged = next(
+                    (
+                        match
+                        for match in pattern.finditer(line)
+                        if not _is_allowed_public_jwt(rel, match.group(0))
+                    ),
+                    None,
+                )
+                if flagged is not None:
                     problems.append(f"{rel}:{line_number}: mögliches Secret gefunden – {label}")
                     break
 

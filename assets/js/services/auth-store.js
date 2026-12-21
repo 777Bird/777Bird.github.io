@@ -138,6 +138,41 @@ export class AuthStore {
     });
   }
 
+  /** True, wenn die Sitzung aus einem Passwort-Reset-Link stammt (nur Supabase-Modus). */
+  isRecoveryActive() {
+    return typeof this.api.isRecoveryActive === 'function' ? this.api.isRecoveryActive() : false;
+  }
+
+  /** Verwirft eine Recovery-Sitzung, z. B. wenn der Nutzer zurück zur Anmeldung wechselt. */
+  async cancelRecovery() {
+    if (typeof this.api.cancelRecovery === 'function') {
+      await this.api.cancelRecovery();
+    }
+    if (this.status !== 'guest') {
+      this._applySession(null);
+      this._emit({ reason: 'logout' });
+    }
+  }
+
+  /**
+   * Übernimmt einen Sitzungswechsel aus einem anderen Tab (Supabase-Modus,
+   * localStorage teilt sich die Session). Im lokalen Modus nie aufgerufen.
+   */
+  applyExternalSession(session) {
+    const nextUser = session?.user && session.user.id ? session.user : null;
+    if (nextUser) {
+      const wasAuthenticated = this.status === 'authenticated';
+      const sameUser = wasAuthenticated && this.user?.id === String(nextUser.id);
+      this._applySession({ user: nextUser });
+      this._emit({ reason: sameUser ? 'profile' : 'login' });
+      return;
+    }
+    if (this.status === 'authenticated') {
+      this._applySession(null);
+      this._emit({ reason: 'logout' });
+    }
+  }
+
   /** Wird vom Sync-Adapter bei einer 401-Antwort aufgerufen. */
   handleSessionExpired() {
     if (this.status !== 'authenticated') return;
