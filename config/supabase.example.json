@@ -1,0 +1,6 @@
+{
+  "url": "https://DEIN-PROJECT-REF.supabase.co",
+  "service_role_key": "DEIN-SERVICE-ROLE-KEY",
+  "schema": "public",
+  "timeout": 15
+}

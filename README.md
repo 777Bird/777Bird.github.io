@@ -153,6 +153,11 @@ benötigt; ohne Verbindung greift automatisch der lokale Platzhalter.
 kknekki-collection/
 ├─ index.html                    App-Shell: Header/Nav, Loading-Skelett, Footer, Dialog-, Toast-Container
 ├─ README.md
+├─ .gitignore                    schließt lokale Konfiguration/Secrets, Datenbanken, Logs aus
+├─ .github/workflows/checks.yml  GitHub Actions: Secret-Scan, Tests, optionale Supabase-Verbindungsprüfung
+├─ config/
+│  ├─ supabase.example.json      Vorlage (ohne echte Werte, darf versioniert werden)
+│  └─ supabase.local.json        echte Projekt-URL + Service-Role-Key (per .gitignore ausgeschlossen)
 ├─ data/
 │  ├─ products.json              synchronisierter Katalog (Schema v1, 716 Produkte, keine Preisangaben)
 │  └─ kknekki.sqlite3            wird zur Laufzeit angelegt (Konten, Sessions, Sammlungen, Wunschlisten) – nicht ausliefern
@@ -165,6 +170,7 @@ kknekki-collection/
 │  ├─ auth.py                    Registrierung, Login, Sessions, CSRF, Passwort-Reset, Konto
 │  ├─ collection.py              Sammlung + gemeinsame Basisklasse ProductItemsService, Import
 │  ├─ wishlist.py                Wunschliste (WishlistService, ohne Import-Endpunkt)
+│  ├─ supabase.py                Supabase-Konfiguration + REST-Client (PostgREST, stdlib, Key maskiert)
 │  ├─ errors.py                  einheitliche API-Fehler (Code, Meldung, Feld-Fehler)
 │  └─ api.py                     REST-Routen, Cookies, JSON-Verarbeitung
 ├─ assets/
@@ -200,9 +206,12 @@ kknekki-collection/
 │        └─ wishlist-view.js     „Wunschliste“
 ├─ scripts/
 │  ├─ serve.py                   Static- + API-Server (stdlib), Sicherheits-Header, CLI
+│  ├─ check_supabase.py          prüft Supabase-Konfiguration und REST-Verbindung (CLI)
+│  ├─ check_repo_secrets.py      verhindert Secrets/Datenbanken im Commit (lokal + CI)
 │  └─ sync_products.py           Katalog-Sync von kknekki.com (stdlib)
 └─ tests/
    ├─ api_check.py               Backend-/Sicherheitsprüfung (8 Gruppen, stdlib)
+   ├─ supabase_check.py          Supabase-Konfiguration/REST-Client gegen Mock-Server (6 Gruppen)
    └─ e2e_check.py               Playwright-End-to-End-Prüfung (20 Gruppen)
 ```
 
@@ -414,8 +423,10 @@ Hinweise aus der Praxis:
 ## Produktion & Konfiguration
 
 Der mitgelieferte Server spricht HTTP und ist für den Betrieb hinter einem HTTPS-Reverse-Proxy (nginx, Caddy,
-Apache o. ä.) gedacht. Das Backend liest seine Konfiguration ausschließlich aus Umgebungsvariablen (es wird keine
-`.env`-Datei automatisch geladen) und CLI-Optionen (`--env`, `--db`, `--host`, `--port`).
+Apache o. ä.) gedacht. Das Backend liest seine Laufzeitkonfiguration aus Umgebungsvariablen und CLI-Optionen
+(`--env`, `--db`, `--host`, `--port`); es wird keine `.env`-Datei automatisch geladen. Die optionale
+Supabase-Anbindung nutzt zusätzlich die nicht versionierte Datei `config/supabase.local.json` (siehe
+[Supabase-Anbindung](#supabase-anbindung)).
 
 ### Pflichtschritte für den Produktivbetrieb
 
@@ -514,6 +525,117 @@ Apache o. ä.) gedacht. Das Backend liest seine Konfiguration ausschließlich au
   Datenbank (z. B. `--db C:\temp\kknekki-test.sqlite3`) verwenden und für Produktion mit einer frischen Datenbank
   starten.
 
+## Supabase-Anbindung
+
+Das Backend enthält eine optionale Supabase-Anbindung, die ohne Zusatzpakete über die PostgREST-REST-API
+(`https://<ref>.supabase.co/rest/v1`) arbeitet. **Die bestehende SQLite-Datenbank bleibt unverändert die aktive
+Datenhaltung der App** (Konten, Sessions, Sammlung, Wunschliste); `server/supabase.py` stellt Konfiguration,
+Verbindungsprüfung und einen Tabellen-Client (`select`, `insert` mit Upsert, `update`, `delete`, `rpc`) für die
+Supabase-Datenbank bereit.
+
+### Konfigurationsdatei (nicht auf GitHub)
+
+1. `config/supabase.example.json` nach `config/supabase.local.json` kopieren.
+2. Werte eintragen:
+   - `url`: Projekt-URL aus dem Supabase-Dashboard, z. B. `https://<ref>.supabase.co` (HTTPS; `/rest/v1` wird
+     automatisch ergänzt).
+   - `service_role_key`: Schlüssel aus *Project Settings → API → `service_role`*.
+   - optional `schema` (Standard `public`) und `timeout` (Sekunden, 1–120, Standard 15).
+3. `.gitignore` schließt `config/*.local.json`, `.env`, `.env.*` (außer `.env.example`), Datenbanken, Logs und
+   Screenshots aus. `config/supabase.example.json` enthält nur Platzhalter (`DEIN-PROJECT-REF`, …) und darf
+   versioniert werden. Zusätzlich liefert der Static-Server nichts unter `/config` aus (404, geprüft in
+   `tests/api_check.py`).
+
+**Wichtig:** Der `service_role`-Key umgeht Row Level Security und bleibt ausschließlich im Backend. Er gehört
+niemals in Frontend-Code, Logs oder Commits. Falls das Projekt bereits in einem Git-Repository liegt, vor dem
+ersten Push prüfen:
+
+```powershell
+git check-ignore -v config/supabase.local.json    # muss die .gitignore-Regel zeigen
+git ls-files config/supabase.local.json           # muss leer bleiben
+git status --short                                 # supabase.local.json darf nicht auftauchen
+```
+
+### Secrets für GitHub (GitHub Actions)
+
+Damit die Supabase-Zugangsdaten weder im Repository noch in Workflow-Dateien stehen, werden sie als
+**verschlüsselte Repository-Secrets** hinterlegt und vom Workflow nur zur Laufzeit als Umgebungsvariablen
+injiziert:
+
+1. Auf GitHub: *Settings → Secrets and variables → Actions* → **New repository secret** anlegen:
+   - `SUPABASE_URL` = `https://<ref>.supabase.co`
+   - `SUPABASE_SERVICE_ROLE_KEY` = `service_role`-Schlüssel
+   - optional als **Variable** (nicht Secret): `SUPABASE_SCHEMA` (Standard `public`)
+2. Alternativ per GitHub CLI (`gh`):
+
+   ```powershell
+   gh secret set SUPABASE_URL --body "https://<ref>.supabase.co"
+   gh secret set SUPABASE_SERVICE_ROLE_KEY --body "<service_role-key>"
+   # optional: gh variable set SUPABASE_SCHEMA --body "public"
+   ```
+
+3. `.github/workflows/checks.yml` läuft bei Push auf `main`, bei Pull Requests und manuell:
+   - **Backend-Tests & Secret-Scan**: `scripts/check_repo_secrets.py` schlägt fehl, wenn z. B.
+     `config/*.local.json`, `.env`, SQLite-Dateien oder Supabase-Secrets/JWTs/private Schlüssel im Commit
+     auftauchen; danach laufen `tests/api_check.py` und `tests/supabase_check.py` (Mock, ohne Secrets).
+   - **Supabase-Verbindung prüfen**: setzt `SUPABASE_URL` und `SUPABASE_SERVICE_ROLE_KEY` aus den Secrets als
+     Umgebungsvariablen und führt `python scripts/check_supabase.py` aus. Fehlen die Secrets, wird der Job mit
+     Warnung übersprungen (kein Fehlschlag).
+
+Wichtig zu wissen:
+
+- GitHub Secrets sind ausschließlich in GitHub Actions verfügbar (verschlüsselt gespeichert, in Logs maskiert).
+  Sie stehen weder dem Browser noch einem statischen GitHub-Pages-Deployment zur Verfügung.
+- Der `service_role`-Key bleibt reines Server-Secret. Für den laufenden Python-Server dieselben
+  Umgebungsvariablen setzen (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, optional `SUPABASE_SCHEMA`) oder die
+  nicht versionierte `config/supabase.local.json` verwenden.
+- GitHub Pages eignet sich nur für das statische Frontend. Das Python-Backend (Auth, SQLite/Supabase) braucht
+  einen eigenen Server; auf GitHub Pages darf niemals ein `service_role`-Key landen.
+- Pull Requests aus Forks erhalten keine Secrets; der Verbindungs-Job wird dort automatisch übersprungen.
+
+### Auflösungsreihenfolge der Konfiguration
+
+1. `KKNEKKI_SUPABASE_CONFIG` = Pfad zu einer JSON-Konfigurationsdatei
+2. Umgebungsvariablen `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (optional `SUPABASE_SCHEMA`, `SUPABASE_TIMEOUT`)
+3. Standarddatei `config/supabase.local.json`
+
+Platzhalter, fehlende Werte, ungültige URLs (HTTP nur für localhost) oder ungültige Schemanamen werden mit einer
+klaren `SupabaseConfigError` abgelehnt. Der Schlüssel erscheint nie in `repr()`, Logs oder der CLI-Ausgabe (dort
+nur maskiert, z. B. `sb_sec…cdef`).
+
+### Verbindung prüfen
+
+```powershell
+python scripts/check_supabase.py
+python scripts/check_supabase.py --table users --table sessions --json
+```
+
+- Exit `0`: Konfiguration gültig, PostgREST erreichbar, Schlüssel akzeptiert (und alle `--table`-Tabellen lesbar).
+- Exit `1`: Verbindung oder Anfrage fehlgeschlagen (z. B. `401` bei falschem Schlüssel, Tabelle existiert nicht).
+- Exit `2`: Konfigurationsfehler (fehlende Datei, Platzhalter, ungültige URL/Schema).
+
+### Nutzung im Python-Code
+
+```python
+from server.supabase import SupabaseClient
+
+client = SupabaseClient()  # lädt config/supabase.local.json bzw. Umgebungsvariablen
+client.ping()             # {"ok": True, "url": ..., "schema": "public"}
+
+rows = client.select("wishlist_items", "*", filters={"user_id": "<uuid>"}, order="added_at.desc", limit=50)
+client.insert("wishlist_items", {"user_id": "<uuid>", "product_id": "9204135067903"})
+client.update("wishlist_items", {"notiz": "…"}, {"id": 1})
+client.delete("wishlist_items", {"id": 1})
+client.rpc("meine_funktion", {"arg": 1})
+```
+
+- Tabellen-, Spalten-, Sortier- und Filterangaben werden validiert; `update`/`delete` ohne Filter werden
+  abgelehnt, damit nicht versehentlich ganze Tabellen geändert werden.
+- HTTP-/PostgREST-/Netzwerkfehler werden als `SupabaseError` mit Status, Code, Details und Hinweis abgebildet.
+- Das Modul wird derzeit nicht von `scripts/serve.py` oder `server/api.py` importiert – die App läuft weiterhin
+  vollständig auf SQLite. Eine Umstellung der Auth-/Sammlungs-/Wunschlisten-Services auf Supabase-Tabellen ist ein
+  separater Schritt und benötigt ein passendes SQL-Schema in Supabase.
+
 ## Tests
 
 ### Backend- & Sicherheitsprüfung (ohne Zusatzpakete)
@@ -529,6 +651,21 @@ Idempotenz, Unabhängigkeit von der Sammlung und fehlendem Import-Endpunkt; Kont
 Passwort-Reset und Erhalt von Sammlung/Wunschliste; JSON-/Methoden-/Pfadvalidierung; Rate-Limits; sowie die
 additive Schema-Migration v1 → v2 (bestehende Daten bleiben erhalten, `wishlist_items` kommt hinzu, `user_version`
 wird erst nach der Migration gesetzt). Dauer wenige Sekunden.
+
+Zusätzlich prüft `python scripts/check_repo_secrets.py`, dass keine lokalen Konfigurations-/Secret-Dateien,
+Datenbanken, Logs oder Supabase-Secrets/JWTs/private Schlüssel im Repository landen (läuft auch in GitHub Actions).
+
+### Supabase-Prüfung (ohne echte Supabase-Instanz)
+
+```powershell
+python tests/supabase_check.py
+```
+
+Startet einen lokalen Mock-Server, der PostgREST nachbildet, und prüft in 6 Gruppen: Konfigurationsdatei,
+Schlüsselmaskierung und URL-Normalisierung; Platzhalter-/Datei-/URL-/Schema-Validierung; Umgebungsvariablen und
+Vorrang der Quellen; Client-Header, Filter und Select/Insert/Update/Delete/RPC; Fehlerabbildung, Filterpflicht,
+Namensvalidierung und Netzwerkfehler; sowie das CLI-Skript `scripts/check_supabase.py` (Erfolg, falscher Schlüssel,
+Platzhalter, maskierte Textausgabe). Echte Supabase-Zugangsdaten sind nicht nötig.
 
 ### End-to-End-Prüfung mit Playwright
 

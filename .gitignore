@@ -1,0 +1,15 @@
+# Secrets / lokale Konfiguration (niemals committen)
+config/*.local.json
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Lokale Datenbanken, Logs, Screenshots
+data/*.sqlite3*
+data/*.db
+*.log
+tests/screenshots/

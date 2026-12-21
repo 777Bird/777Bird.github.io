@@ -1,0 +1,64 @@
+name: Prüfungen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Backend-Tests & Secret-Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Keine Secrets/Datenbanken im Repository
+        run: python scripts/check_repo_secrets.py
+
+      - name: API- und Sicherheitsprüfung
+        run: python tests/api_check.py
+
+      - name: Supabase-Client-Prüfung (Mock)
+        run: python tests/supabase_check.py
+
+  supabase:
+    name: Supabase-Verbindung prüfen
+    runs-on: ubuntu-latest
+    needs: tests
+    env:
+      # Repository-Secrets: Settings → Secrets and variables → Actions → Secrets
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # Optionale Repository-Variable (Settings → … → Variables); sonst "public"
+      SUPABASE_SCHEMA: ${{ vars.SUPABASE_SCHEMA || 'public' }}
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verbindung prüfen (nur wenn Secrets gesetzt sind)
+        shell: bash
+        run: |
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            echo "::warning::SUPABASE_URL oder SUPABASE_SERVICE_ROLE_KEY ist nicht als GitHub-Secret gesetzt – Supabase-Verbindungsprüfung wird übersprungen."
+            exit 0
+          fi
+          python scripts/check_supabase.py

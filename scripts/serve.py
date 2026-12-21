@@ -39,7 +39,7 @@ from server.api import MAX_BODY_BYTES, ApiApp, ApiRequest, ApiResponse  # noqa: 
 from server.config import Config  # noqa: E402
 
 NO_CACHE_SUFFIXES = {".html", ".json", ".mjs", ".js", ".css"}
-SENSITIVE_PREFIXES = ("/server", "/scripts", "/tests", "/.git", "/.env")
+SENSITIVE_PREFIXES = ("/server", "/scripts", "/tests", "/config", "/.git", "/.env")
 SENSITIVE_SUFFIXES = (
     ".py",
     ".pyc",
